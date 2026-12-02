@@ -76,6 +76,17 @@ nav a.btn-reservar {
 }
 
 
+nav a.btn-admin {
+    border: 1px solid var(--gris-400);
+    border-radius: 4px;
+    padding: 11px 16px;
+}
+
+nav a.btn-admin:hover {
+    border-color: var(--blanco);
+}
+
+
 /* HERO */
 
 .hero {
@@ -302,13 +313,17 @@ footer p {
         letter-spacing: 1.5px;
     }
 
-    /* En pantallas chicas queda solo el botón de reservar */
-    nav a:not(.btn-reservar) {
+    .navbar nav {
+        gap: 8px;
+    }
+
+    .navbar nav a:not(.btn-reservar):not(.btn-admin) {
         display: none;
     }
 
-    .btn-reservar {
-        padding: 10px 18px;
+    .btn-reservar,
+    nav a.btn-admin {
+        padding: 9px 10px;
     }
 
     .hero {

@@ -52,6 +52,13 @@
                 Reservar
             </a>
 
+            <a
+                href="{{ url_for('agenda' if session.get('admin') else 'login_admin') }}"
+                class="btn-admin"
+            >
+                Admin
+            </a>
+
         </nav>
 
     </header>
