@@ -38,6 +38,11 @@
             {% if ep in ('barberos', 'editar_barbero') %}class="activo" aria-current="page"{% endif %}
         >Barberos</a>
 
+        <a
+            href="{{ url_for('reportes') }}"
+            {% if ep == 'reportes' %}class="activo" aria-current="page"{% endif %}
+        >Reportes</a>
+
         <a href="{{ url_for('inicio') }}">Sitio público</a>
 
     </div>

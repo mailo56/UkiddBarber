@@ -137,6 +137,28 @@ body {
 }
 
 
+/* ---------- Reportes ---------- */
+
+.indicadores-reportes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+    gap: 12px;
+    margin: 0;
+}
+
+.indicadores-reportes > div {
+    padding: 14px;
+    background: var(--gris-100);
+    border-radius: 6px;
+}
+
+.indicadores-reportes dd {
+    margin: 6px 0 0;
+    font-size: 24px;
+    font-weight: bold;
+}
+
+
 /* ---------- Formularios ---------- */
 
 .formulario form {

@@ -1,7 +1,6 @@
 import hmac
 import os
 import re
-import sqlite3
 from datetime import datetime
 
 from flask import (
@@ -15,7 +14,7 @@ from flask import (
     url_for,
 )
 
-from database import conexion_bd, crear_bd
+from database import ErrorIntegridad, conexion_bd, crear_bd
 
 app = Flask(__name__)
 
@@ -34,6 +33,7 @@ app.secret_key = os.environ.get("UKIDD_SECRET_KEY") or os.urandom(32)
 
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SECURE=os.environ.get("UKIDD_COOKIE_SECURE") == "1",
     # Lax evita que otros sitios puedan enviar formularios POST
     # usando la sesión del administrador (protección básica contra CSRF).
     SESSION_COOKIE_SAMESITE="Lax",
@@ -96,7 +96,7 @@ def manejar_error_formulario(error):
     ), 400
 
 
-@app.errorhandler(sqlite3.IntegrityError)
+@app.errorhandler(ErrorIntegridad)
 def manejar_error_integridad(error):
     return render_template(
         "mensaje.html",
@@ -710,7 +710,7 @@ def agregar_disponibilidad():
                 """,
                 (id_barbero, fecha, hora)
             )
-        except sqlite3.IntegrityError:
+        except ErrorIntegridad:
             raise ErrorFormulario(
                 "Ese horario ya está registrado para el barbero."
             )
@@ -922,6 +922,64 @@ def cancelar_reserva(id_reserva):
             )
 
     return redirect(url_for("reservas"))
+
+
+# =========================================================
+# REPORTES DE ADMINISTRACIÓN
+# =========================================================
+
+@app.route("/admin/reportes")
+def reportes():
+    ahora = datetime.now()
+    hoy = ahora.date().isoformat()
+    hora_actual = ahora.strftime("%H:%M")
+    with conexion_bd() as conexion:
+        resumen = conexion.execute("""
+            SELECT COUNT(*) AS reservas,
+                   COUNT(CASE WHEN estado = 'Confirmada' THEN 1 END) AS confirmadas,
+                   COUNT(CASE WHEN estado = 'Cancelada' THEN 1 END) AS canceladas,
+                   COUNT(DISTINCT id_cliente) AS clientes_con_reservas,
+                   (SELECT COUNT(*) FROM cliente) AS clientes,
+                   (SELECT COUNT(*) FROM barbero) AS barberos,
+                   (SELECT COUNT(*) FROM servicio) AS servicios
+            FROM reserva
+        """).fetchone()
+        por_fecha = conexion.execute("""
+            SELECT fecha, COUNT(*) AS reservas,
+                   COUNT(CASE WHEN estado = 'Confirmada' THEN 1 END) AS confirmadas,
+                   COUNT(CASE WHEN estado = 'Cancelada' THEN 1 END) AS canceladas
+            FROM reserva
+            GROUP BY fecha
+            ORDER BY fecha DESC
+        """).fetchall()
+        por_barbero = conexion.execute("""
+            SELECT b.nombre, COALESCE(r.reservas, 0) AS reservas,
+                   COALESCE(d.horarios_libres, 0) AS horarios_libres
+            FROM barbero AS b
+            LEFT JOIN (
+                SELECT id_barbero, COUNT(*) AS reservas
+                FROM reserva GROUP BY id_barbero
+            ) AS r ON r.id_barbero = b.id_barbero
+            LEFT JOIN (
+                SELECT id_barbero, COUNT(*) AS horarios_libres
+                FROM disponibilidad
+                WHERE disponible = 1 AND (fecha > ? OR (fecha = ? AND hora > ?))
+                GROUP BY id_barbero
+            ) AS d ON d.id_barbero = b.id_barbero
+            ORDER BY reservas DESC, b.nombre, b.id_barbero
+        """, (hoy, hoy, hora_actual)).fetchall()
+        por_servicio = conexion.execute("""
+            SELECT s.nombre, s.precio, COUNT(r.id_reserva) AS reservas
+            FROM servicio AS s
+            LEFT JOIN reserva AS r ON r.id_servicio = s.id_servicio
+            GROUP BY s.id_servicio, s.nombre, s.precio
+            ORDER BY reservas DESC, s.nombre, s.id_servicio
+        """).fetchall()
+
+    return render_template(
+        "reportes.html", resumen=resumen, por_fecha=por_fecha,
+        por_barbero=por_barbero, por_servicio=por_servicio,
+    )
 
 
 # =========================================================

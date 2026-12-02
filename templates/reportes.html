@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ukidd Barber - Reportes</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
+</head>
+<body>
+    <div class="contenedor">
+        {% include "_menu_admin.html" %}
+        <h1>Ukidd Barber</h1>
+        <h2>Reportes</h2>
+
+        <section class="lista" aria-labelledby="resumen">
+            <h3 id="resumen">Resumen general</h3>
+            <dl class="indicadores-reportes">
+                <div><dt>Reservas totales</dt><dd>{{ resumen.reservas }}</dd></div>
+                <div><dt>Reservas confirmadas</dt><dd>{{ resumen.confirmadas }}</dd></div>
+                <div><dt>Reservas canceladas</dt><dd>{{ resumen.canceladas }}</dd></div>
+                <div><dt>Clientes registrados</dt><dd>{{ resumen.clientes }}</dd></div>
+                <div><dt>Clientes con reservas</dt><dd>{{ resumen.clientes_con_reservas }}</dd></div>
+                <div><dt>Barberos registrados</dt><dd>{{ resumen.barberos }}</dd></div>
+                <div><dt>Servicios registrados</dt><dd>{{ resumen.servicios }}</dd></div>
+            </dl>
+        </section>
+
+        <section class="lista" aria-labelledby="por-fecha">
+            <h3 id="por-fecha">Reservas por fecha</h3>
+            {% if por_fecha %}
+            <table aria-labelledby="por-fecha">
+                <thead><tr><th scope="col">Fecha</th><th scope="col">Total</th><th scope="col">Confirmadas</th><th scope="col">Canceladas</th></tr></thead>
+                <tbody>
+                    {% for fila in por_fecha %}
+                    <tr><td>{{ fila.fecha|fecha_cl }}</td><td>{{ fila.reservas }}</td><td>{{ fila.confirmadas }}</td><td>{{ fila.canceladas }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p>Todavía no hay reservas.</p>
+            {% endif %}
+        </section>
+
+        <section class="lista" aria-labelledby="por-barbero">
+            <h3 id="por-barbero">Reservas y disponibilidad por barbero</h3>
+            {% if por_barbero %}
+            <table aria-labelledby="por-barbero">
+                <thead><tr><th scope="col">Barbero</th><th scope="col">Reservas totales</th><th scope="col">Horarios libres futuros</th></tr></thead>
+                <tbody>
+                    {% for fila in por_barbero %}
+                    <tr><td>{{ fila.nombre }}</td><td>{{ fila.reservas }}</td><td>{{ fila.horarios_libres }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p>Todavía no hay barberos registrados.</p>
+            {% endif %}
+        </section>
+
+        <section class="lista" aria-labelledby="por-servicio">
+            <h3 id="por-servicio">Reservas por servicio</h3>
+            {% if por_servicio %}
+            <table aria-labelledby="por-servicio">
+                <thead><tr><th scope="col">Servicio</th><th scope="col">Precio actual</th><th scope="col">Reservas totales</th></tr></thead>
+                <tbody>
+                    {% for fila in por_servicio %}
+                    <tr><td>{{ fila.nombre }}</td><td>{{ fila.precio|clp }}</td><td>{{ fila.reservas }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p>Todavía no hay servicios registrados.</p>
+            {% endif %}
+        </section>
+    </div>
+</body>
+</html>

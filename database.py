@@ -6,9 +6,16 @@ from contextlib import contextmanager
 # CONFIGURACIÓN
 # ============================================================
 
-# Si existe DATABASE_URL, se utiliza PostgreSQL (Render).
+# Si existe DATABASE_URL, se utiliza PostgreSQL.
 # Si no existe, se utiliza SQLite local.
 DATABASE_URL = os.environ.get("DATABASE_URL")
+
+if DATABASE_URL:
+    import psycopg2
+
+    ErrorIntegridad = psycopg2.IntegrityError
+else:
+    ErrorIntegridad = sqlite3.IntegrityError
 
 DATABASE = os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
@@ -65,8 +72,6 @@ def conectar():
     """
 
     if DATABASE_URL:
-        import psycopg2
-
         conexion = psycopg2.connect(DATABASE_URL)
 
         return PostgresConnection(conexion)
@@ -225,12 +230,10 @@ def crear_bd_sqlite():
 
 
 # ============================================================
-# POSTGRESQL / RENDER
+# POSTGRESQL
 # ============================================================
 
 def crear_bd_postgresql():
-
-    import psycopg2
 
     conexion = psycopg2.connect(DATABASE_URL)
 
