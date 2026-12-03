@@ -860,6 +860,8 @@ def avisar_reserva_barbero(id_reserva, aviso, fecha, hora):
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "UkiddBarber/1.0 (+https://ukiddbarber-production.up.railway.app)",
             "Idempotency-Key": f"ukiddbarber-reserva-{id_reserva}",
         },
         method="POST",
