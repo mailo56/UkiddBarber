@@ -167,7 +167,8 @@ def crear_bd_sqlite():
 
         CREATE TABLE IF NOT EXISTS barbero (
             id_barbero INTEGER PRIMARY KEY AUTOINCREMENT,
-            nombre TEXT NOT NULL
+            nombre TEXT NOT NULL,
+            correo TEXT
         );
 
         CREATE TABLE IF NOT EXISTS disponibilidad (
@@ -200,6 +201,10 @@ def crear_bd_sqlite():
                 REFERENCES servicio(id_servicio)
         );
     """)
+
+    columnas_barbero = conexion.execute("PRAGMA table_info(barbero)").fetchall()
+    if not any(columna[1] == "correo" for columna in columnas_barbero):
+        conexion.execute("ALTER TABLE barbero ADD COLUMN correo TEXT")
 
     # Índices únicos
     indices = [
@@ -256,7 +261,8 @@ def crear_bd_postgresql():
 
         CREATE TABLE IF NOT EXISTS barbero (
             id_barbero SERIAL PRIMARY KEY,
-            nombre TEXT NOT NULL
+            nombre TEXT NOT NULL,
+            correo TEXT
         );
 
         CREATE TABLE IF NOT EXISTS disponibilidad (
@@ -289,6 +295,8 @@ def crear_bd_postgresql():
                 REFERENCES servicio(id_servicio)
         );
     """)
+
+    cursor.execute("ALTER TABLE barbero ADD COLUMN IF NOT EXISTS correo TEXT")
 
     # Índice único para evitar horarios duplicados
     cursor.execute("""

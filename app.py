@@ -1,7 +1,10 @@
 import hmac
+import json
 import os
 import re
 from datetime import datetime
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 from flask import (
     Flask,
@@ -19,6 +22,8 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 from database import ErrorIntegridad, conexion_bd, crear_bd
 
 app = Flask(__name__)
+if os.environ.get("RESEND_API_KEY"):
+    app.logger.setLevel("INFO")
 
 # ---------------------------------------------------------
 # CONFIGURACIÓN
@@ -617,11 +622,12 @@ def barberos():
 @app.route("/barberos/agregar", methods=["POST"])
 def agregar_barbero():
     nombre = campo_texto("nombre", "Nombre")
+    correo = campo_correo(obligatorio=False)
 
     with conexion_bd() as conexion:
         conexion.execute(
-            "INSERT INTO barbero (nombre) VALUES (?)",
-            (nombre,)
+            "INSERT INTO barbero (nombre, correo) VALUES (?, ?)",
+            (nombre, correo)
         )
 
     return redirect(url_for("barberos"))
@@ -641,9 +647,10 @@ def editar_barbero(id_barbero):
         if request.method == "POST":
             nombre = campo_texto("nombre", "Nombre")
 
+            correo = campo_correo(obligatorio=False) if "correo" in request.form else barbero["correo"]
             conexion.execute(
-                "UPDATE barbero SET nombre = ? WHERE id_barbero = ?",
-                (nombre, id_barbero)
+                "UPDATE barbero SET nombre = ?, correo = ? WHERE id_barbero = ?",
+                (nombre, correo, id_barbero)
             )
 
             return redirect(url_for("barberos"))
@@ -803,6 +810,69 @@ def reservas():
     )
 
 
+def registrar_reserva(conexion, id_cliente, id_barbero, id_servicio, fecha, hora):
+    reserva = conexion.execute(
+        """
+        INSERT INTO reserva
+        (id_cliente, id_barbero, id_servicio, fecha, hora, estado)
+        VALUES (?, ?, ?, ?, ?, 'Confirmada')
+        RETURNING id_reserva
+        """,
+        (id_cliente, id_barbero, id_servicio, fecha, hora),
+    ).fetchone()
+    aviso = conexion.execute(
+        """
+        SELECT barbero.correo, barbero.nombre AS barbero, servicio.nombre AS servicio
+        FROM barbero CROSS JOIN servicio
+        WHERE barbero.id_barbero = ? AND servicio.id_servicio = ?
+        """,
+        (id_barbero, id_servicio),
+    ).fetchone()
+    return reserva["id_reserva"], aviso
+
+
+def avisar_reserva_barbero(id_reserva, aviso, fecha, hora):
+    if not aviso["correo"]:
+        app.logger.info("Correo omitido para reserva %s: barbero sin dirección", id_reserva)
+        return
+
+    api_key = os.environ.get("RESEND_API_KEY")
+    remitente = os.environ.get("UKIDD_EMAIL_FROM")
+    if not api_key or not remitente:
+        app.logger.warning("Correo omitido para reserva %s: envío no configurado", id_reserva)
+        return
+
+    mensaje = {
+        "from": remitente,
+        "to": [aviso["correo"]],
+        "subject": f"Nueva reserva #{id_reserva} en Ukidd Barber",
+        "text": (
+            f"Hola {aviso['barbero']}, tienes una nueva reserva confirmada.\n\n"
+            f"Servicio: {aviso['servicio']}\n"
+            f"Fecha: {formato_fecha_cl(fecha)}\n"
+            f"Hora: {hora} (hora de Chile continental)\n\n"
+            "Puedes consultar el detalle desde tu agenda de Ukidd Barber."
+        ),
+    }
+    solicitud = Request(
+        "https://api.resend.com/emails",
+        data=json.dumps(mensaje).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "Idempotency-Key": f"ukiddbarber-reserva-{id_reserva}",
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(solicitud, timeout=5):
+            app.logger.info("Resend aceptó el correo de la reserva %s", id_reserva)
+    except HTTPError as error:
+        app.logger.warning("Resend rechazó el correo de la reserva %s (HTTP %s)", id_reserva, error.code)
+    except (URLError, TimeoutError):
+        app.logger.warning("No se pudo confirmar el envío de la reserva %s", id_reserva)
+
+
 @app.route("/reservas/agregar", methods=["POST"])
 def agregar_reserva():
     id_cliente = campo_id("id_cliente", "Cliente")
@@ -819,15 +889,11 @@ def agregar_reserva():
                 "El horario seleccionado no está disponible."
             )
 
-        conexion.execute(
-            """
-            INSERT INTO reserva
-            (id_cliente, id_barbero, id_servicio, fecha, hora, estado)
-            VALUES (?, ?, ?, ?, ?, 'Confirmada')
-            """,
-            (id_cliente, id_barbero, id_servicio, fecha, hora)
+        id_reserva, aviso = registrar_reserva(
+            conexion, id_cliente, id_barbero, id_servicio, fecha, hora,
         )
 
+    avisar_reserva_barbero(id_reserva, aviso, fecha, hora)
     return redirect(url_for("reservas"))
 
 
@@ -1136,16 +1202,11 @@ def reservar_publico():
                     (nombre, telefono, id_cliente)
                 )
 
-            reserva = conexion.execute(
-                """
-                INSERT INTO reserva
-                (id_cliente, id_barbero, id_servicio, fecha, hora, estado)
-                VALUES (?, ?, ?, ?, ?, 'Confirmada')
-                RETURNING id_reserva
-                """,
-                (id_cliente, id_barbero, id_servicio, fecha, hora)
-            ).fetchone()
+            id_reserva, aviso = registrar_reserva(
+                conexion, id_cliente, id_barbero, id_servicio, fecha, hora,
+            )
 
+        avisar_reserva_barbero(id_reserva, aviso, fecha, hora)
         return render_template(
             "mensaje.html",
             titulo="¡Reserva confirmada!",
@@ -1155,7 +1216,7 @@ def reservar_publico():
                 "¡Te esperamos!"
             ),
             enlace_privado_cliente=enlace_privado(
-                "modificar_reserva_cliente", [reserva["id_reserva"], id_cliente]
+                "modificar_reserva_cliente", [id_reserva, id_cliente]
             ),
             enlace=url_for("inicio"),
             texto_enlace="Volver al inicio",

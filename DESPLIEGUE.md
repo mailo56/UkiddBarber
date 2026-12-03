@@ -31,3 +31,12 @@ Los nombres `ukidd_render` y `ukidd_railway` son entradas del archivo local `pg_
 2. Abre la portada y `/reservar`. Comprueba que `/admin/reportes` redirija al inicio de sesión cuando el visitante no tiene sesión.
 3. Entra como administrador, habilita un horario futuro, crea una reserva de prueba y verifica los informes. Cancela la reserva y comprueba que el informe refleje la cancelación y que el horario vuelva a estar libre.
 4. Reinicia o redespliega el servicio web y comprueba que la reserva siga en PostgreSQL. Prueba el enlace desde un PC y un teléfono antes de reemplazar el enlace de la evaluación.
+
+## Activar avisos por correo al barbero
+
+1. Crea una clave con permisos de envío en Resend. Guarda la clave como variable privada `RESEND_API_KEY` en el servicio web de Railway.
+2. Configura `UKIDD_EMAIL_FROM` como `Ukidd Barber <reservas@tu-dominio>` con un dominio verificado en Resend. Para probar con el correo de tu propia cuenta de Resend puedes usar `Ukidd Barber <onboarding@resend.dev>`. [Dominios de Resend](https://resend.com/docs/dashboard/domains/introduction)
+3. En el administrador, abre **Barberos → Editar** y guarda el correo del barbero que recibirá avisos. Los barberos existentes conservan sus datos y pueden seguir recibiendo reservas aunque su correo esté vacío.
+4. Confirma una reserva nueva para ese barbero y comprueba el mensaje en su buzón y en el registro de Resend.
+
+El aviso aplica a reservas creadas desde la página pública o desde el panel de administración. Se intenta enviar después de confirmar la transacción. Si falta configuración o falla el envío, la reserva queda confirmada y el incidente se registra en los logs. Esta versión no envía correos por reprogramación ni cancelación.
