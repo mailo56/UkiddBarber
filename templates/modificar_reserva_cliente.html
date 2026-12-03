@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ukidd Barber - Modificar reserva</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
+    <script src="{{ url_for('static', filename='js/modificar_reserva.js') }}" defer></script>
+</head>
+<body>
+    <main class="contenedor contenedor-angosto">
+        <h1>Ukidd Barber</h1>
+        <section class="formulario">
+            <h2>Modificar mi reserva</h2>
+            {% if actualizada %}<p role="status">Tu reserva se modificó correctamente.</p>{% endif %}
+            <p>Hora actual {{ reserva.fecha|fecha_cl }} a las {{ reserva.hora }}.</p>
+            <form method="post" action="{{ url_for('modificar_reserva_cliente', token=token) }}"
+                  id="modificar-reserva" data-horarios="{{ url_for('api_horarios') }}"
+                  data-barbero="{{ reserva.id_barbero }}" data-fecha="{{ reserva.fecha }}" data-hora="{{ reserva.hora }}">
+                <label for="id_servicio">Servicio</label>
+                <select id="id_servicio" name="id_servicio" required>
+                    {% for servicio in servicios %}
+                        <option value="{{ servicio.id_servicio }}"{% if servicio.id_servicio == reserva.id_servicio %} selected{% endif %}>{{ servicio.nombre }} · {{ servicio.precio|clp }}</option>
+                    {% endfor %}
+                </select>
+                <label for="id_barbero">Barbero</label>
+                <select id="id_barbero" name="id_barbero" required>
+                    {% for barbero in barberos %}
+                        <option value="{{ barbero.id_barbero }}"{% if barbero.id_barbero == reserva.id_barbero %} selected{% endif %}>{{ barbero.nombre }}</option>
+                    {% endfor %}
+                </select>
+                <label for="fecha">Fecha</label>
+                <input type="date" id="fecha" name="fecha" min="{{ hoy }}" value="{{ reserva.fecha }}" required>
+                <label for="hora">Hora</label>
+                <select id="hora" name="hora" required>
+                    <option value="{{ reserva.hora }}">{{ reserva.hora }}</option>
+                </select>
+                <p id="estado-horarios" role="status"></p>
+                <button type="submit">Guardar cambios</button>
+            </form>
+            <a href="{{ url_for('inicio') }}">Volver al inicio</a>
+        </section>
+    </main>
+</body>
+</html>

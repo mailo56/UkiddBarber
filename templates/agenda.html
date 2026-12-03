@@ -18,11 +18,14 @@
 <body>
 
     <div class="contenedor">
-        {% include "_menu_admin.html" %}
+        {% if not barbero %}
+            {% include "_menu_admin.html" %}
+        {% endif %}
+        {% set enlace_agenda = url_for('agenda_barbero', token=token) if barbero else url_for('agenda') %}
 
 
         <h1>Ukidd Barber</h1>
-        <h2>Agenda de reservas</h2>
+        <h2>{{ "Agenda de " ~ barbero.nombre if barbero else "Agenda de reservas" }}</h2>
 
 
         <!-- AGENDA -->
@@ -31,12 +34,13 @@
 
             <h3>Reservas programadas</h3>
 
-            <form method="get" action="{{ url_for('agenda') }}">
+            <form method="get" action="{{ url_for('agenda_barbero') if barbero else enlace_agenda }}">
+                {% if barbero %}<input type="hidden" name="token" value="{{ token }}">{% endif %}
                 <label for="consulta">Fecha</label>
                 <input id="consulta" type="date" name="fecha" value="{{ filtro }}">
                 <button type="submit">Aplicar</button>
                 {% if filtro %}
-                    <a href="{{ url_for('agenda') }}">Restablecer</a>
+                    <a href="{{ enlace_agenda }}">Restablecer</a>
                 {% endif %}
             </form>
 

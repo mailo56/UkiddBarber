@@ -14,6 +14,8 @@ from flask import (
     url_for,
 )
 
+from itsdangerous import BadData, URLSafeTimedSerializer
+
 from database import ErrorIntegridad, conexion_bd, crear_bd
 
 app = Flask(__name__)
@@ -46,6 +48,8 @@ RUTAS_PUBLICAS = {
     "reservar_publico",
     "api_horarios",
     "login_admin",
+    "modificar_reserva_cliente",
+    "agenda_barbero",
     "static",
 }
 
@@ -53,6 +57,31 @@ RUTAS_PUBLICAS = {
 # =========================================================
 # FORMATO PARA LAS PLANTILLAS
 # =========================================================
+
+def enlace_privado(endpoint, datos):
+    token = URLSafeTimedSerializer(app.secret_key, salt=endpoint).dumps(datos)
+    return url_for(endpoint, token=token)
+
+
+def leer_enlace_privado():
+    try:
+        return URLSafeTimedSerializer(app.secret_key, salt=request.endpoint).loads(
+            request.args.get("token", ""), max_age=30 * 24 * 60 * 60,
+        )
+    except BadData:
+        abort(404)
+
+
+@app.after_request
+def proteger_enlaces_privados(respuesta):
+    if request.endpoint in {
+        "reservar_publico", "modificar_reserva_cliente", "agenda_barbero",
+        "editar_barbero", "editar_reserva",
+    }:
+        respuesta.headers["Cache-Control"] = "no-store"
+        respuesta.headers["Referrer-Policy"] = "no-referrer"
+    return respuesta
+
 
 @app.template_filter("clp")
 def formato_clp(valor):
@@ -227,7 +256,7 @@ def listar_barberos(conexion):
     ).fetchall()
 
 
-def consultar_reservas(conexion):
+def consultar_reservas(conexion, id_barbero=None):
     return conexion.execute(
         """
         SELECT
@@ -248,8 +277,9 @@ def consultar_reservas(conexion):
             ON reserva.id_servicio = servicio.id_servicio
         INNER JOIN barbero
             ON reserva.id_barbero = barbero.id_barbero
+        WHERE (CAST(? AS INTEGER) IS NULL OR reserva.id_barbero = ?)
         ORDER BY reserva.fecha, reserva.hora
-        """
+        """, (id_barbero, id_barbero)
     ).fetchall()
 
 
@@ -620,7 +650,8 @@ def editar_barbero(id_barbero):
 
     return render_template(
         "editar_barbero.html",
-        barbero=barbero
+        barbero=barbero,
+        enlace_agenda=enlace_privado("agenda_barbero", id_barbero),
     )
 
 
@@ -804,6 +835,33 @@ def agregar_reserva():
 # US06 — MODIFICAR RESERVA
 # =========================================================
 
+def actualizar_reserva(conexion, reserva, id_cliente, id_servicio, id_barbero, fecha, hora):
+    anterior = (reserva["id_barbero"], reserva["fecha"], reserva["hora"])
+    nuevo = (id_barbero, fecha, hora)
+    if nuevo != anterior:
+        validar_no_pasado(fecha, hora)
+
+    # Bloquea la fila antes de tomar o liberar horarios. Si otro cambio
+    # ya modificó la reserva, se pide volver a consultar sus datos.
+    cursor = conexion.execute(
+        """
+        UPDATE reserva
+        SET id_cliente = ?, id_servicio = ?, id_barbero = ?, fecha = ?, hora = ?
+        WHERE id_reserva = ? AND estado = 'Confirmada'
+          AND id_cliente = ? AND id_servicio = ? AND id_barbero = ? AND fecha = ? AND hora = ?
+        """,
+        (id_cliente, id_servicio, *nuevo, reserva["id_reserva"],
+         reserva["id_cliente"], reserva["id_servicio"], *anterior),
+    )
+    if cursor.rowcount != 1:
+        raise ErrorFormulario("La reserva cambió. Vuelve a consultarla antes de modificarla.")
+
+    if nuevo != anterior:
+        if not ocupar_horario(conexion, *nuevo):
+            raise ErrorFormulario("El nuevo horario no está disponible.")
+        liberar_horario(conexion, *anterior)
+
+
 @app.route(
     "/reservas/editar/<int:id_reserva>",
     methods=["GET", "POST"]
@@ -830,47 +888,7 @@ def editar_reserva(id_reserva):
             fecha = campo_fecha()
             hora = campo_hora()
 
-            cambia_horario = (
-                id_barbero != reserva["id_barbero"]
-                or fecha != reserva["fecha"]
-                or hora != reserva["hora"]
-            )
-
-            if cambia_horario:
-                validar_no_pasado(fecha, hora)
-
-                if not ocupar_horario(conexion, id_barbero, fecha, hora):
-                    raise ErrorFormulario(
-                        "El nuevo horario no está disponible."
-                    )
-
-                liberar_horario(
-                    conexion,
-                    reserva["id_barbero"],
-                    reserva["fecha"],
-                    reserva["hora"]
-                )
-
-            conexion.execute(
-                """
-                UPDATE reserva
-                SET
-                    id_cliente = ?,
-                    id_barbero = ?,
-                    id_servicio = ?,
-                    fecha = ?,
-                    hora = ?
-                WHERE id_reserva = ?
-                """,
-                (
-                    id_cliente,
-                    id_barbero,
-                    id_servicio,
-                    fecha,
-                    hora,
-                    id_reserva
-                )
-            )
+            actualizar_reserva(conexion, reserva, id_cliente, id_servicio, id_barbero, fecha, hora)
 
             return redirect(url_for("reservas"))
 
@@ -883,7 +901,8 @@ def editar_reserva(id_reserva):
         reserva=reserva,
         clientes=clientes,
         servicios=servicios,
-        barberos=barberos
+        barberos=barberos,
+        enlace_cliente=enlace_privado("modificar_reserva_cliente", [id_reserva, reserva["id_cliente"]]),
     )
 
 
@@ -908,11 +927,14 @@ def cancelar_reserva(id_reserva):
         # Si ya estaba cancelada no se libera el horario otra vez:
         # podría pertenecer ahora a otra reserva.
         if reserva["estado"] == "Confirmada":
-            conexion.execute(
+            cursor = conexion.execute(
                 "UPDATE reserva SET estado = 'Cancelada' "
-                "WHERE id_reserva = ?",
-                (id_reserva,)
+                "WHERE id_reserva = ? AND estado = 'Confirmada' "
+                "AND id_barbero = ? AND fecha = ? AND hora = ?",
+                (id_reserva, reserva["id_barbero"], reserva["fecha"], reserva["hora"]),
             )
+            if cursor.rowcount != 1:
+                raise ErrorFormulario("La reserva cambió. Vuelve a consultarla antes de cancelarla.")
 
             liberar_horario(
                 conexion,
@@ -1002,6 +1024,63 @@ def agenda():
     )
 
 
+@app.get("/barbero/agenda")
+def agenda_barbero():
+    id_barbero = leer_enlace_privado()
+    filtro = request.args.get("fecha", "")
+    with conexion_bd() as conexion:
+        barbero = conexion.execute(
+            "SELECT nombre FROM barbero WHERE id_barbero = ?", (id_barbero,)
+        ).fetchone()
+        if barbero is None:
+            abort(404)
+        reservas = consultar_reservas(conexion, id_barbero)
+    if filtro:
+        reservas = [fila for fila in reservas if fila["fecha"] == filtro]
+    return render_template(
+        "agenda.html", reservas=reservas, filtro=filtro, barbero=barbero,
+        token=request.args["token"],
+    )
+
+
+@app.route("/reserva/modificar", methods=["GET", "POST"])
+def modificar_reserva_cliente():
+    id_reserva, id_cliente = leer_enlace_privado()
+    try:
+        with conexion_bd() as conexion:
+            reserva = conexion.execute(
+                "SELECT * FROM reserva WHERE id_reserva = ? AND id_cliente = ?",
+                (id_reserva, id_cliente),
+            ).fetchone()
+            if reserva is None:
+                abort(404)
+            if reserva["estado"] != "Confirmada":
+                raise ErrorFormulario("Solo se pueden modificar reservas confirmadas.")
+            validar_no_pasado(reserva["fecha"], reserva["hora"])
+            if request.method == "POST":
+                fecha, hora = campo_fecha(), campo_hora()
+                validar_no_pasado(fecha, hora)
+                actualizar_reserva(
+                    conexion, reserva, id_cliente, campo_id("id_servicio", "Servicio"),
+                    campo_id("id_barbero", "Barbero"), fecha, hora,
+                )
+            else:
+                return render_template(
+                    "modificar_reserva_cliente.html", reserva=reserva,
+                    servicios=listar_servicios(conexion), barberos=listar_barberos(conexion),
+                    hoy=datetime.now().date().isoformat(), token=request.args["token"],
+                    actualizada=request.args.get("actualizada") == "1",
+                )
+    except (ErrorFormulario, ErrorIntegridad) as error:
+        return render_template(
+            "mensaje.html", titulo="No se pudo modificar la reserva",
+            texto=str(error) if isinstance(error, ErrorFormulario) else "Revisa el servicio y el horario elegidos.",
+            enlace=url_for("modificar_reserva_cliente", token=request.args["token"]),
+            texto_enlace="Volver a mi reserva",
+        ), 400
+    return redirect(url_for("modificar_reserva_cliente", token=request.args["token"], actualizada=1))
+
+
 # =========================================================
 # RESERVA PÚBLICA
 # =========================================================
@@ -1057,14 +1136,15 @@ def reservar_publico():
                     (nombre, telefono, id_cliente)
                 )
 
-            conexion.execute(
+            reserva = conexion.execute(
                 """
                 INSERT INTO reserva
                 (id_cliente, id_barbero, id_servicio, fecha, hora, estado)
                 VALUES (?, ?, ?, ?, ?, 'Confirmada')
+                RETURNING id_reserva
                 """,
                 (id_cliente, id_barbero, id_servicio, fecha, hora)
-            )
+            ).fetchone()
 
         return render_template(
             "mensaje.html",
@@ -1073,6 +1153,9 @@ def reservar_publico():
                 f"Tu hora fue reservada para el "
                 f"{formato_fecha_cl(fecha)} a las {hora}. "
                 "¡Te esperamos!"
+            ),
+            enlace_privado_cliente=enlace_privado(
+                "modificar_reserva_cliente", [reserva["id_reserva"], id_cliente]
             ),
             enlace=url_for("inicio"),
             texto_enlace="Volver al inicio",

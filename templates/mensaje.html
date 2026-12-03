@@ -26,6 +26,10 @@
             <h2>{{ titulo }}</h2>
 
             <p>{{ texto }}</p>
+            {% if enlace_privado_cliente %}
+                <p>Guarda este enlace privado para modificar tu reserva. Es válido durante 30 días.</p>
+                <p><a href="{{ enlace_privado_cliente }}" class="boton-editar">Modificar mi reserva</a></p>
+            {% endif %}
 
             <p>
                 <a href="{{ enlace }}" class="boton-editar">
